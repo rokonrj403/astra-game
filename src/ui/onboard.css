@@ -1,0 +1,153 @@
+/* Onboarding: the paw's words, the still paw, and the crew card. (The paw itself is in styles.css.) */
+
+/* Calm and reduce-motion: a still paw. */
+.paw.still {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .paw {
+    animation: none;
+  }
+}
+
+/* The paw on a building. While that building's +/- buttons are open, it sits on the + instead. */
+.paw.at {
+  left: var(--px);
+  top: var(--py);
+}
+.sc-root:has(.sc-stepper[data-for='shield']) .paw.at-dome,
+.sc-root:has(.sc-stepper[data-for='air']) .paw.at-habitat,
+.sc-root:has(.sc-stepper[data-for='walk']) .paw.at-walk {
+  left: var(--sx);
+  top: var(--sy);
+  margin-top: 0;
+}
+
+/* The words by the paw: 3 or fewer, big enough to read, never in the way of a tap. */
+.pawcap {
+  position: absolute;
+  z-index: 5;
+  left: clamp(72px, var(--cx, 50%), calc(100% - 72px));
+  top: var(--cy, 0);
+  transform: translate(-50%, -50%);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--sun);
+  color: #0f1a33;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* The +/- buttons need the ground band: words that sit there move down beside ORBI. */
+.sc-root:has(.sc-stepper) .pawcap.alt {
+  left: clamp(72px, var(--ax), calc(100% - 72px));
+  top: var(--ay);
+}
+/* On the Next button (which is Sun-coloured): a dark paw on the right, the words in a dark pill on the left. */
+.paw.next {
+  background: #0f1a33;
+}
+.paw.next svg {
+  stroke: var(--sun);
+  fill: var(--sun);
+}
+.pawcap.next {
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: #0f1a33;
+  color: var(--text);
+}
+
+/* The summary sheet holds a paw too (Next on Day 1, the reveal sticker on Day 2). */
+.pawhost {
+  position: relative;
+}
+.pawhost > .paw.next {
+  top: auto;
+  bottom: 4px;
+}
+
+/* The crew card: face, name, job icon, the bar's fill. Two words. */
+.crewcard {
+  position: fixed;
+  z-index: 40;
+  left: 50%;
+  top: 64px;
+  transform: translateX(-50%);
+  width: 172px;
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  border: 2px solid var(--sun);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  animation: cc-in 0.16s ease-out both;
+}
+.crewcard.low {
+  border-color: var(--radiation);
+}
+.cc-face {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+}
+.cc-body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.cc-name {
+  font-size: 16px;
+  line-height: 1.1;
+}
+.cc-job {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  line-height: 1.1;
+}
+.cc-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cc-segs {
+  flex: 1;
+  display: flex;
+  gap: 2px;
+}
+.cc-segs i {
+  flex: 1;
+  height: 8px;
+  border-radius: 2px;
+  border: 1.5px solid var(--line);
+}
+.cc-segs i.on {
+  background: var(--c);
+  border-color: var(--c);
+}
+.cc-warn {
+  flex: none;
+  color: var(--radiation);
+}
+@keyframes cc-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .crewcard {
+    animation: none;
+  }
+}

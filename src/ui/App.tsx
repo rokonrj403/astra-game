@@ -12,6 +12,9 @@ import { Settings, Teachers } from './pages'
 import { setSoundEnabled, sfx } from './sfx'
 import { ChooseMode, ChoosePlace, Complete, Start, Why } from './screens'
 import { setCalm } from './motion'
+import { barsFromGame, CrewCardHost } from './crewcard'
+import { introShowing } from './onboarding'
+import { OnboardingProvider, useCreateOnboarding, useOnboarding, WelcomeIntroStub, type WelcomeIntroComponent } from './paw'
 import { loadPrefs, PrefsContext, savePrefs, type Prefs } from './speech'
 import { StormCards, SunScreen } from './sunscreens'
 import { TwinHost } from './twin'
@@ -29,7 +32,21 @@ function stormsMet(g: GameState): string[] {
   return [...ids]
 }
 
-export function App() {
+/**
+ * The whole app. `Intro` is the animated welcome (WelcomeIntro); until it lands, a stub finishes at once.
+ * It plays once, when the first mission begins, and again when the big ORBI on the Start screen asks for a replay.
+ */
+export function App({ Intro = WelcomeIntroStub }: { Intro?: WelcomeIntroComponent } = {}) {
+  const store = useCreateOnboarding()
+  return (
+    <OnboardingProvider value={store}>
+      <AppBody Intro={Intro} />
+    </OnboardingProvider>
+  )
+}
+
+function AppBody({ Intro }: { Intro: WelcomeIntroComponent }) {
+  const onboard = useOnboarding()
   const [screen, setScreen] = useState<Screen>('start')
   const [back, setBack] = useState<Screen>('start')
   const [siteId, setSiteId] = useState('')
@@ -155,8 +172,14 @@ export function App() {
       break
   }
 
+  // The welcome plays over everything: the first time when a mission begins (Day 1 waits under it), later only on a replay.
+  const intro = introShowing(onboard, game !== null && screen === 'play')
+
   return (
     <PrefsContext.Provider value={prefs}>
+      {intro && <Intro mode={game?.mode ?? 'cadet'} onDone={onboard.introDone} onSkip={onboard.skip} />}
+      {/* Tap a crew face anywhere: a small card says who it is and what they look after. */}
+      <CrewCardHost bars={game && screen === 'play' ? barsFromGame(game) : null} />
       <TwinHost />
       {/* One soft tap sound for every button (mute it in Settings). */}
       <div onClickCapture={(e) => (e.target as HTMLElement).closest('button') && sfx.tap()}>

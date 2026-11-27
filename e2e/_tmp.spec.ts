@@ -1,0 +1,26 @@
+import { test } from '@playwright/test'
+const S = 'e2e-shots'
+test('demo shots', async ({ page }) => {
+  await page.goto('/_onboard-demo.html?game=watched&phase=day1')
+  await page.waitForTimeout(1200)
+  await page.screenshot({ path: `${S}/demo-1-sun.png` })
+  await page.getByRole('button', { name: 'Sun, flare clues' }).click()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${S}/demo-2-dome-tags.png` })
+  const tap = async () => { const b = (await page.locator('[data-paw]').boundingBox())!; await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(300) }
+  await tap(); await page.screenshot({ path: `${S}/demo-3-dome-plus.png` })
+  await tap(); await page.screenshot({ path: `${S}/demo-4-guess.png` })
+  await tap(); await page.screenshot({ path: `${S}/demo-5-walk.png` })
+  await tap(); await page.screenshot({ path: `${S}/demo-6-walk-plus.png` })
+  await tap(); await page.screenshot({ path: `${S}/demo-7-next.png` })
+  await page.goto('/_onboard-demo.html?game=reveal&phase=day2')
+  await page.waitForTimeout(800)
+  await page.getByRole('button', { name: 'Calm Sun' }).click()
+  await page.getByRole('button', { name: 'Next day' }).click()
+  await page.locator('.daysummary').waitFor()
+  await page.waitForTimeout(1200)
+  await page.screenshot({ path: `${S}/demo-8-journal.png` })
+  await page.goto('/_onboard-demo.html?game=watched&phase=day1&mode=commander')
+  await page.waitForTimeout(1000)
+  await page.screenshot({ path: `${S}/demo-9-sun-cmd.png` })
+})

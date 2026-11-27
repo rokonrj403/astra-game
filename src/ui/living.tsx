@@ -5,7 +5,6 @@ import { BLOCKS } from '../engine/constants'
 import { flareById } from '../engine/flares'
 import { activeStorm, activeWatch, currentCard, radioAvailable } from '../engine/game'
 import type { Choice, GameState, Guess, Jobs, Walk } from '../engine/types'
-import { browserStore, readJSON, writeJSON } from '../live/store'
 import type { SunView } from '../live/sun'
 import {
   CrewBubble,
@@ -17,9 +16,7 @@ import {
   PowerTray,
   revealFromRecord,
   sceneModelFromGame,
-  sunPos,
   TimeLapse,
-  zoneCenter,
   ZONES,
   type FlareView,
   type Guess as SceneGuess,
@@ -31,7 +28,8 @@ import { prefersReducedMotion } from './motion'
 import { DaySummary, NextButton } from './screens'
 import { sfx } from './sfx'
 import { CARD_ART, FALLBACK, OptionButton } from './cardart'
-import { Paw, TOUR_KEY, type TourStep } from './paw'
+import { PawAt, useCaption, useIdle, useOnboarding } from './paw'
+import { assistTarget, CAPTIONS, idleMs, type Day1Step } from './onboarding'
 import { canSpeak, Speak, speak } from './speech'
 import { SunChip } from './sunscreens'
 
@@ -66,13 +64,11 @@ export function Living({ game, sun, onStep, onOver, onData, onSun }: LivingProps
   const [go, setGo] = useState<boolean | null>(null)
   const [snap, setSnap] = useState<{ before: GameState; blocks: Blocks; walk: Walk } | null>(null)
   const scene = useRef<SceneHandle>(null)
-  // The first-day tour: ORBI's paw points at the next thing to do, one step at a time. Skippable, and remembered.
-  const [tour, setTour] = useState(() => game.day === 1 && readJSON<boolean>(browserStore(), TOUR_KEY) !== true)
+  // Onboarding. Day 1: ORBI's paw points at the next thing to do, one step at a time, and each step waits for the child.
+  // Day 2: the paw only for new things, and after 8 s with no tap. After that: only after 12 s with no tap. Skippable, and remembered.
+  const onboard = useOnboarding()
   const [sunSeen, setSunSeen] = useState(false)
-  const endTour = () => {
-    setTour(false)
-    writeJSON(browserStore(), TOUR_KEY, true)
-  }
+  const [gave, setGave] = useState({ shield: false, walk: false }) // once given, a step stays done even if the block is taken back
   const calm = prefersReducedMotion()
 
   const card = currentCard(game)
@@ -80,9 +76,31 @@ export function Living({ game, sun, onStep, onOver, onData, onSun }: LivingProps
   const storm = activeStorm(game)
   const locked = watch ? (game.guesses[watch.index] ?? null) : null
   const left = BLOCKS - used(blocks)
-  const stage = phase === 'play' && watch && locked === null && guess === null ? 'guess' : phase === 'play' && card ? 'card' : 'none'
+  // Day 1 is the five guided steps and nothing else: the first surprise card arrives on Day 2.
+  const showCard = onboard.phase !== 'day1'
+  const stage = phase === 'play' && watch && locked === null && guess === null ? 'guess' : phase === 'play' && card && showCard ? 'card' : 'none'
 
-  const tourStep: TourStep | null = !tour || phase !== 'play' ? null : watch && !sunSeen ? 'sun' : blocks.air === 0 ? 'habitat' : blocks.shield === 0 ? 'dome' : stage === 'guess' ? 'guess' : 'next'
+  const idle = useIdle(phase === 'play' ? idleMs(onboard.phase) : null, game.day)
+  const last = game.history[game.history.length - 1]
+  const pawTarget = assistTarget({
+    phase: onboard.phase,
+    view: phase,
+    flare: watch !== null,
+    sunOpened: sunSeen,
+    guessOpen: stage === 'guess',
+    shieldGiven: gave.shield || blocks.shield > 0,
+    walked: gave.walk || blocks.walk > 0 || game.history.some((r) => r.walk !== 'none'),
+    left,
+    air: blocks.air,
+    shield: blocks.shield,
+    cardOpen: stage === 'card' && go === null,
+    sticker: phase === 'summary' && (last?.resolved.length ?? 0) > 0,
+    idle,
+  })
+  // Day 1 only: each step has its few words, shown by the paw and read aloud by ORBI.
+  const caption = onboard.phase === 'day1' && phase === 'play' && pawTarget ? CAPTIONS[pawTarget as Day1Step] : undefined
+  useCaption(caption)
+  const pawInScene = pawTarget !== null && pawTarget !== 'next' && pawTarget !== 'journal'
 
   // A new day: the mood of the music, the day sound, today's card turning over, and a warning if a bar is low.
   useEffect(() => {
@@ -111,6 +129,7 @@ export function Living({ game, sun, onStep, onOver, onData, onSun }: LivingProps
     if (!canAdd(t)) return
     blockPlaced()
     if (t === 'walk') moonwalk()
+    if (t === 'shield' || t === 'walk') setGave((g) => ({ ...g, [t]: true }))
     setBlocks((b) => ({ ...b, [t]: b[t] + 1 }))
   }
   const remove = (t: Target) => setBlocks((b) => (b[t] > 0 ? { ...b, [t]: b[t] - 1 } : b))
@@ -122,13 +141,13 @@ export function Living({ game, sun, onStep, onOver, onData, onSun }: LivingProps
     const jobs: Jobs = { air: blocks.air, shield: blocks.shield, plants: blocks.plants, radio: blocks.radio }
     const walk: Walk = blocks.walk >= 2 ? 'long' : blocks.walk === 1 ? 'short' : 'none'
     const choice: Choice = { jobs, go: card !== null && go === true, walk, ...(guess && locked === null ? { guess } : {}) }
-    if (tour) endTour()
     setSnap({ before: game, blocks, walk })
     onStep(choice)
     setPhase('lapse')
   }
 
   const finishDay = () => {
+    onboard.dayDone() // Day 1 -> Day 2 -> done (nothing happens after that)
     if (game.status !== 'playing') {
       onOver()
       return
@@ -138,6 +157,7 @@ export function Living({ game, sun, onStep, onOver, onData, onSun }: LivingProps
     setGo(null)
     setTags(false)
     setSnap(null)
+    setSunSeen(false)
     setPhase('play')
   }
 
@@ -146,7 +166,7 @@ export function Living({ game, sun, onStep, onOver, onData, onSun }: LivingProps
     `ORBI says: You have ${left} blocks to share.` +
     (game.day === 1 ? ' In real life most flares bring no rays. We picked tricky ones for your training.' : '') +
     (watch ? ` A real ${watch.record.class} flare. ${watch.record.cloud ? 'It sent out a gas cloud.' : 'No gas cloud was seen.'} Will space rays come?` : '') +
-    (card ? ` ${card.question} One: ${card.a.label}. Two: ${card.b.label}.` : '')
+    (card && showCard ? ` ${card.question} One: ${card.a.label}. Two: ${card.b.label}.` : '')
 
   const header = (
     <div className="livetop">
@@ -154,8 +174,8 @@ export function Living({ game, sun, onStep, onOver, onData, onSun }: LivingProps
         {game.day}/{game.totalDays}
       </b>
       <span className="row" style={{ gap: 4 }}>
-        {phase === 'play' && tour && (
-          <button className="iconbtn" onClick={endTour} aria-label="Skip tour" title="Skip tour">
+        {phase === 'play' && (onboard.phase === 'day1' || (onboard.phase === 'day2' && pawTarget !== null)) && (
+          <button className="iconbtn" onClick={onboard.skip} aria-label="Skip tour" title="Skip tour">
             <X size={20} aria-hidden="true" />
           </button>
         )}
@@ -169,7 +189,6 @@ export function Living({ game, sun, onStep, onOver, onData, onSun }: LivingProps
   )
 
   if (phase === 'lapse' && snap) {
-    const last = game.history[game.history.length - 1]
     return (
       <main className="app living">
         {header}
@@ -187,7 +206,6 @@ export function Living({ game, sun, onStep, onOver, onData, onSun }: LivingProps
   }
 
   if (phase === 'summary') {
-    const last = game.history[game.history.length - 1]
     const done = last?.resolved[0] && flareById(last.resolved[0].flareId)
     // The flare that was just explained, drawn as it was on its third day, so the cloud arrives or slides past.
     const flare: FlareView | null = done ? { size: flareSize(done.class), cloud: done.cloud, side: done.side === 'west' ? 'west' : 'east', daysSince: 3 } : null
@@ -195,9 +213,10 @@ export function Living({ game, sun, onStep, onOver, onData, onSun }: LivingProps
     return (
       <main className="app living summaryview">
         <MoonBaseScene model={{ ...sceneModelFromGame(game, {}), flare: flare ?? sceneModelFromGame(game, {}).flare }} reveal={revealFromRecord(last, side)} calm={calm} />
-        <div className="sheet">
+        <div className="sheet pawhost">
           <DaySummary game={game} />
           <NextButton game={game} onNext={finishDay} />
+          {(pawTarget === 'next' || pawTarget === 'journal') && <PawAt target={pawTarget} day={game.day} totalDays={game.totalDays} />}
         </div>
       </main>
     )
@@ -210,7 +229,7 @@ export function Living({ game, sun, onStep, onOver, onData, onSun }: LivingProps
         ref={scene}
         model={model}
         calm={calm}
-        hot={tourStep === 'habitat' ? 'air' : tourStep === 'dome' ? 'shield' : hot}
+        hot={hot ?? (pawTarget === 'habitat' ? 'air' : pawTarget === 'dome' ? 'shield' : pawTarget === 'walk' ? 'walk' : null)}
         stepperY={stage === 'card' ? 296 : undefined}
         blocksLeft={left}
         onAdd={add}
@@ -232,10 +251,7 @@ export function Living({ game, sun, onStep, onOver, onData, onSun }: LivingProps
             <OptionButton pic={CARD_ART[card.id]?.b ?? FALLBACK} option={card.b} pressed={go === false} onClick={() => setGo(false)} />
           </CrewBubble>
         )}
-        {tourStep === 'sun' && <Paw x={sunPos(game.day, game.totalDays).x + 14} y={sunPos(game.day, game.totalDays).y + 18} />}
-        {tourStep === 'habitat' && <Paw x={zoneCenter('air').x} y={zoneCenter('air').y} />}
-        {tourStep === 'dome' && <Paw x={zoneCenter('shield').x} y={128} />}
-        {tourStep === 'guess' && <Paw x={150} y={385} />}
+        {pawInScene && <PawAt target={pawTarget} day={game.day} totalDays={game.totalDays} caption={caption} stepperY={stage === 'card' ? 296 : undefined} />}
         {canSpeak() && (
           <button className="hear" onClick={() => speak(aloud)} aria-label="Hear ORBI" title="Hear ORBI">
             <Volume2 size={16} aria-hidden="true" />
@@ -248,7 +264,7 @@ export function Living({ game, sun, onStep, onOver, onData, onSun }: LivingProps
         <button className="primary big" onClick={next} aria-label="Next day">
           <ArrowRight size={26} aria-hidden="true" /> Next
         </button>
-        {tourStep === 'next' && <Paw className="next" />}
+        {pawTarget === 'next' && <PawAt target="next" day={game.day} totalDays={game.totalDays} caption={caption} />}
       </div>
     </main>
   )
